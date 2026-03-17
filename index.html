@@ -29,8 +29,13 @@
             
             <p class="text-sm text-slate-400 mt-3 max-w-lg mx-auto bg-slate-800/50 p-4 rounded-lg border border-slate-700">
                 <i data-lucide="info" class="w-4 h-4 inline-block mb-1"></i>
-                Click "Select Device" for each channel to use your browser's native Audio Output Picker. This securely routes the audio without needing microphone permissions.
+                Click "Load Devices" below to populate the dropdowns. Browsers require brief microphone permission to reveal output device names securely.
             </p>
+
+            <button id="load-devices-btn" class="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-3 mt-6 rounded-lg font-medium transition duration-200 flex items-center justify-center mx-auto gap-2">
+                <i data-lucide="mic"></i>
+                Load Devices & Request Permission
+            </button>
 
             <!-- Message Banners -->
             <div id="error-message" class="hidden mt-4 bg-red-900/50 border border-red-500 text-red-200 px-4 py-3 rounded-lg text-sm max-w-lg mx-auto"></div>
@@ -50,12 +55,11 @@
                 <h2 class="text-2xl font-semibold mb-2 text-blue-400">Channel A</h2>
                 <p class="text-slate-400 text-sm mb-6">Low Tone (300Hz)</p>
                 
-                <div class="w-full mb-8 text-center">
-                    <button id="left-select-btn" class="w-full bg-slate-700 hover:bg-slate-600 border border-slate-600 rounded-lg py-3 px-4 text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200 flex items-center justify-center gap-2">
-                        <i data-lucide="headphones"></i>
-                        <span>Select Output Device</span>
-                    </button>
-                    <p id="left-device-name" class="text-xs text-slate-400 mt-2 truncate">Default System Output</p>
+                <div class="w-full mb-8 text-left">
+                    <label for="left-device" class="block text-sm font-medium text-slate-300 mb-2">Audio Output Device</label>
+                    <select id="left-device" class="w-full bg-slate-950 border border-slate-600 rounded-lg py-3 px-4 text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50" disabled>
+                        <option value="">Load devices first...</option>
+                    </select>
                 </div>
 
                 <button id="left-play-btn" class="w-24 h-24 rounded-full bg-blue-600 hover:bg-blue-500 flex items-center justify-center transition duration-300 shadow-lg shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
@@ -68,12 +72,11 @@
                 <h2 class="text-2xl font-semibold mb-2 text-emerald-400">Channel B</h2>
                 <p class="text-slate-400 text-sm mb-6">High Tone (800Hz)</p>
                 
-                <div class="w-full mb-8 text-center">
-                    <button id="right-select-btn" class="w-full bg-slate-700 hover:bg-slate-600 border border-slate-600 rounded-lg py-3 px-4 text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition duration-200 flex items-center justify-center gap-2">
-                        <i data-lucide="headphones"></i>
-                        <span>Select Output Device</span>
-                    </button>
-                    <p id="right-device-name" class="text-xs text-slate-400 mt-2 truncate">Default System Output</p>
+                <div class="w-full mb-8 text-left">
+                    <label for="right-device" class="block text-sm font-medium text-slate-300 mb-2">Audio Output Device</label>
+                    <select id="right-device" class="w-full bg-slate-950 border border-slate-600 rounded-lg py-3 px-4 text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50" disabled>
+                        <option value="">Load devices first...</option>
+                    </select>
                 </div>
 
                 <button id="right-play-btn" class="w-24 h-24 rounded-full bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center transition duration-300 shadow-lg shadow-emerald-900/20 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
@@ -114,10 +117,9 @@
         const errorMsg = document.getElementById('error-message');
         const compatibilityWarning = document.getElementById('compatibility-warning');
         
-        const leftSelectBtn = document.getElementById('left-select-btn');
-        const rightSelectBtn = document.getElementById('right-select-btn');
-        const leftDeviceName = document.getElementById('left-device-name');
-        const rightDeviceName = document.getElementById('right-device-name');
+        const loadDevicesBtn = document.getElementById('load-devices-btn');
+        const leftSelect = document.getElementById('left-device');
+        const rightSelect = document.getElementById('right-device');
         
         const leftBtn = document.getElementById('left-play-btn');
         const rightBtn = document.getElementById('right-play-btn');
@@ -134,42 +136,68 @@
             setTimeout(() => errorMsg.classList.add('hidden'), 8000);
         }
 
-        // 1. Audio Output Devices API Logic
-        async function selectDevice(side) {
+        // 1. Device Loading Logic (Dropdowns)
+        loadDevicesBtn.addEventListener('click', async () => {
             try {
-                if (!('selectAudioOutput' in navigator.mediaDevices)) {
-                    showError("Your browser doesn't support the Audio Output Devices API. Try Chrome or Edge desktop.");
+                // Check if mediaDevices is accessible at all (secure context check)
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    showError("Cannot access media devices. Ensure you are running on localhost or a secure HTTPS connection.");
                     return;
                 }
-                
-                // Prompt user to select a device using the browser's native UI
-                const device = await navigator.mediaDevices.selectAudioOutput();
-                
-                // Save and display
-                state[side].deviceId = device.deviceId;
-                
-                const nameLabel = side === 'left' ? leftDeviceName : rightDeviceName;
-                const btnLabel = side === 'left' ? leftSelectBtn.querySelector('span') : rightSelectBtn.querySelector('span');
-                
-                nameLabel.textContent = device.label || "Selected Device";
-                btnLabel.textContent = "Change Device";
-                lucide.createIcons(); // refresh icons just in case
 
-                // If audio is already playing, route it immediately to the new device
-                if (state[side].ctx && typeof state[side].ctx.setSinkId === 'function') {
-                    await state[side].ctx.setSinkId(device.deviceId);
+                // Request temporary mic access to unlock output device names
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                stream.getTracks().forEach(track => track.stop()); // Immediately stop it
+
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const audioOutputs = devices.filter(device => device.kind === 'audiooutput');
+
+                if (audioOutputs.length === 0) {
+                    showError("No audio output devices found.");
+                    return;
                 }
+
+                populateDropdown(leftSelect, audioOutputs);
+                populateDropdown(rightSelect, audioOutputs);
+
+                leftSelect.disabled = false;
+                rightSelect.disabled = false;
+                
+                loadDevicesBtn.innerHTML = '<i data-lucide="check-circle"></i> Devices Loaded';
+                loadDevicesBtn.classList.replace('bg-indigo-600', 'bg-green-600');
+                loadDevicesBtn.classList.replace('hover:bg-indigo-500', 'hover:bg-green-500');
+                lucide.createIcons();
+
             } catch (err) {
-                console.error("Device selection failed:", err);
-                // Ignore if user simply dismissed the prompt
-                if (err.name !== 'NotAllowedError') {
-                    showError("Failed to select device: " + err.message);
-                }
+                console.error("Device load error:", err);
+                showError("Failed to load devices: " + err.message + ". Please allow permissions.");
             }
+        });
+
+        function populateDropdown(selectElement, devices) {
+            selectElement.innerHTML = '';
+            devices.forEach(device => {
+                const option = document.createElement('option');
+                option.value = device.deviceId;
+                option.text = device.label || `Device ${selectElement.options.length + 1}`;
+                selectElement.appendChild(option);
+            });
         }
 
-        leftSelectBtn.addEventListener('click', () => selectDevice('left'));
-        rightSelectBtn.addEventListener('click', () => selectDevice('right'));
+        // Handle routing changes on the fly
+        leftSelect.addEventListener('change', async (e) => {
+            state.left.deviceId = e.target.value;
+            if (state.left.ctx && typeof state.left.ctx.setSinkId === 'function') {
+                await state.left.ctx.setSinkId(e.target.value);
+            }
+        });
+
+        rightSelect.addEventListener('change', async (e) => {
+            state.right.deviceId = e.target.value;
+            if (state.right.ctx && typeof state.right.ctx.setSinkId === 'function') {
+                await state.right.ctx.setSinkId(e.target.value);
+            }
+        });
 
         // 2. Audio Generation & Routing Logic
         async function toggleAudio(side) {
