@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dual Audio Router</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Custom scrollbar for dropdowns */
+        select {
+            appearance: none;
+            background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+            background-repeat: no-repeat;
+            background-position: right 1rem center;
+            background-size: 1em;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col items-center p-6 font-sans">
+
+    <div class="max-w-4xl w-full">
+        <!-- Header Section -->
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-bold mb-4 text-indigo-400">Dual Audio Router</h1>
+            <p class="text-slate-400 mb-6">Route distinct continuous tones to different audio output devices.</p>
+            
+            <p class="text-sm text-slate-400 mt-3 max-w-lg mx-auto bg-slate-800/50 p-4 rounded-lg border border-slate-700">
+                <i data-lucide="info" class="w-4 h-4 inline-block mb-1"></i>
+                Click "Select Device" for each channel to use your browser's native Audio Output Picker. This securely routes the audio without needing microphone permissions.
+            </p>
+
+            <!-- Message Banners -->
+            <div id="error-message" class="hidden mt-4 bg-red-900/50 border border-red-500 text-red-200 px-4 py-3 rounded-lg text-sm max-w-lg mx-auto"></div>
+            <div id="compatibility-warning" class="hidden mt-4 bg-amber-900/50 border border-amber-500 text-amber-200 px-4 py-3 rounded-lg text-sm max-w-lg mx-auto">
+                <p class="font-bold flex items-center justify-center gap-2 mb-1">
+                    <i data-lucide="alert-triangle" class="w-4 h-4"></i> Warning
+                </p>
+                Your browser does not support routing audio to specific devices (setSinkId API is missing). The audio will default to your system's main output. Try using Google Chrome or Microsoft Edge.
+            </div>
+        </header>
+
+        <!-- Main Audio Controls -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+            
+            <!-- Left Channel (Channel A) -->
+            <div class="bg-slate-800 p-8 rounded-2xl shadow-xl border border-slate-700 flex flex-col items-center">
+                <h2 class="text-2xl font-semibold mb-2 text-blue-400">Channel A</h2>
+                <p class="text-slate-400 text-sm mb-6">Low Tone (300Hz)</p>
+                
+                <div class="w-full mb-8 text-center">
+                    <button id="left-select-btn" class="w-full bg-slate-700 hover:bg-slate-600 border border-slate-600 rounded-lg py-3 px-4 text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200 flex items-center justify-center gap-2">
+                        <i data-lucide="headphones"></i>
+                        <span>Select Output Device</span>
+                    </button>
+                    <p id="left-device-name" class="text-xs text-slate-400 mt-2 truncate">Default System Output</p>
+                </div>
+
+                <button id="left-play-btn" class="w-24 h-24 rounded-full bg-blue-600 hover:bg-blue-500 flex items-center justify-center transition duration-300 shadow-lg shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
+                    <i data-lucide="play" class="w-10 h-10 text-white fill-white ml-1" id="left-icon"></i>
+                </button>
+            </div>
+
+            <!-- Right Channel (Channel B) -->
+            <div class="bg-slate-800 p-8 rounded-2xl shadow-xl border border-slate-700 flex flex-col items-center">
+                <h2 class="text-2xl font-semibold mb-2 text-emerald-400">Channel B</h2>
+                <p class="text-slate-400 text-sm mb-6">High Tone (800Hz)</p>
+                
+                <div class="w-full mb-8 text-center">
+                    <button id="right-select-btn" class="w-full bg-slate-700 hover:bg-slate-600 border border-slate-600 rounded-lg py-3 px-4 text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition duration-200 flex items-center justify-center gap-2">
+                        <i data-lucide="headphones"></i>
+                        <span>Select Output Device</span>
+                    </button>
+                    <p id="right-device-name" class="text-xs text-slate-400 mt-2 truncate">Default System Output</p>
+                </div>
+
+                <button id="right-play-btn" class="w-24 h-24 rounded-full bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center transition duration-300 shadow-lg shadow-emerald-900/20 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
+                    <i data-lucide="play" class="w-10 h-10 text-white fill-white ml-1" id="right-icon"></i>
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // Application State
+        const state = {
+            left: {
+                isPlaying: false,
+                ctx: null,
+                osc: null,
+                gain: null,
+                frequency: 300,
+                color: 'blue',
+                deviceId: ''
+            },
+            right: {
+                isPlaying: false,
+                ctx: null,
+                osc: null,
+                gain: null,
+                frequency: 800,
+                color: 'emerald',
+                deviceId: ''
+            }
+        };
+
+        // DOM Elements
+        const errorMsg = document.getElementById('error-message');
+        const compatibilityWarning = document.getElementById('compatibility-warning');
+        
+        const leftSelectBtn = document.getElementById('left-select-btn');
+        const rightSelectBtn = document.getElementById('right-select-btn');
+        const leftDeviceName = document.getElementById('left-device-name');
+        const rightDeviceName = document.getElementById('right-device-name');
+        
+        const leftBtn = document.getElementById('left-play-btn');
+        const rightBtn = document.getElementById('right-play-btn');
+
+        // Check for setSinkId support on load
+        if (!('setSinkId' in AudioContext.prototype)) {
+            compatibilityWarning.classList.remove('hidden');
+        }
+
+        // Show custom error message
+        function showError(msg) {
+            errorMsg.textContent = msg;
+            errorMsg.classList.remove('hidden');
+            setTimeout(() => errorMsg.classList.add('hidden'), 8000);
+        }
+
+        // 1. Audio Output Devices API Logic
+        async function selectDevice(side) {
+            try {
+                if (!('selectAudioOutput' in navigator.mediaDevices)) {
+                    showError("Your browser doesn't support the Audio Output Devices API. Try Chrome or Edge desktop.");
+                    return;
+                }
+                
+                // Prompt user to select a device using the browser's native UI
+                const device = await navigator.mediaDevices.selectAudioOutput();
+                
+                // Save and display
+                state[side].deviceId = device.deviceId;
+                
+                const nameLabel = side === 'left' ? leftDeviceName : rightDeviceName;
+                const btnLabel = side === 'left' ? leftSelectBtn.querySelector('span') : rightSelectBtn.querySelector('span');
+                
+                nameLabel.textContent = device.label || "Selected Device";
+                btnLabel.textContent = "Change Device";
+                lucide.createIcons(); // refresh icons just in case
+
+                // If audio is already playing, route it immediately to the new device
+                if (state[side].ctx && typeof state[side].ctx.setSinkId === 'function') {
+                    await state[side].ctx.setSinkId(device.deviceId);
+                }
+            } catch (err) {
+                console.error("Device selection failed:", err);
+                // Ignore if user simply dismissed the prompt
+                if (err.name !== 'NotAllowedError') {
+                    showError("Failed to select device: " + err.message);
+                }
+            }
+        }
+
+        leftSelectBtn.addEventListener('click', () => selectDevice('left'));
+        rightSelectBtn.addEventListener('click', () => selectDevice('right'));
+
+        // 2. Audio Generation & Routing Logic
+        async function toggleAudio(side) {
+            const channel = state[side];
+            const btnElement = side === 'left' ? leftBtn : rightBtn;
+            const iconId = side === 'left' ? 'left-icon' : 'right-icon';
+
+            if (!channel.isPlaying) {
+                // START AUDIO
+                try {
+                    // Create context if it doesn't exist (browsers require this to happen after a user gesture)
+                    if (!channel.ctx) {
+                        channel.ctx = new AudioContext();
+                    }
+
+                    // Route to selected device
+                    if (channel.deviceId && typeof channel.ctx.setSinkId === 'function') {
+                        await channel.ctx.setSinkId(channel.deviceId);
+                    }
+
+                    // Ensure context is running
+                    if (channel.ctx.state === 'suspended') {
+                        await channel.ctx.resume();
+                    }
+
+                    // Create Oscillator (Tone generator)
+                    channel.osc = channel.ctx.createOscillator();
+                    channel.osc.type = 'sine'; // Pure tone
+                    channel.osc.frequency.value = channel.frequency;
+
+                    // Create Gain Node (Volume control to prevent clicks/pops)
+                    channel.gain = channel.ctx.createGain();
+                    channel.gain.gain.setValueAtTime(0, channel.ctx.currentTime); // Start at 0 volume
+                    channel.gain.gain.linearRampToValueAtTime(1, channel.ctx.currentTime + 0.05); // Fade in quickly (50ms)
+
+                    // Connect: Oscillator -> Gain -> Output
+                    channel.osc.connect(channel.gain);
+                    channel.gain.connect(channel.ctx.destination);
+
+                    // Start playing
+                    channel.osc.start();
+                    channel.isPlaying = true;
+
+                    // Update UI to Stop Button
+                    updateButtonUI(btnElement, iconId, true, channel.color);
+
+                } catch (err) {
+                    console.error("Error playing audio on", side, err);
+                    showError("Failed to play audio. Your browser might block audio before interaction or doesn't support the routing API.");
+                }
+            } else {
+                // STOP AUDIO
+                if (channel.osc && channel.gain) {
+                    // Fade out quickly to prevent click/pop sounds
+                    channel.gain.gain.setValueAtTime(channel.gain.gain.value, channel.ctx.currentTime);
+                    channel.gain.gain.linearRampToValueAtTime(0, channel.ctx.currentTime + 0.05);
+                    
+                    // Stop completely after fade out
+                    setTimeout(() => {
+                        channel.osc.stop();
+                        channel.osc.disconnect();
+                        channel.gain.disconnect();
+                    }, 50);
+                }
+                
+                channel.isPlaying = false;
+                
+                // Update UI to Play Button
+                updateButtonUI(btnElement, iconId, false, channel.color);
+            }
+        }
+
+        function updateButtonUI(btn, iconId, isPlaying, color) {
+            if (isPlaying) {
+                // Change to stop
+                btn.classList.replace(`bg-${color}-600`, 'bg-red-500');
+                btn.classList.replace(`hover:bg-${color}-500`, 'hover:bg-red-400');
+                btn.classList.replace(`shadow-${color}-900/20`, 'shadow-red-900/20');
+                btn.innerHTML = `<i data-lucide="square" class="w-8 h-8 text-white fill-white" id="${iconId}"></i>`;
+            } else {
+                // Change back to play
+                btn.classList.replace('bg-red-500', `bg-${color}-600`);
+                btn.classList.replace('hover:bg-red-400', `hover:bg-${color}-500`);
+                btn.classList.replace('shadow-red-900/20', `shadow-${color}-900/20`);
+                btn.innerHTML = `<i data-lucide="play" class="w-10 h-10 text-white fill-white ml-1" id="${iconId}"></i>`;
+            }
+            lucide.createIcons();
+        }
+
+        // 3. Event Listeners
+        leftBtn.addEventListener('click', () => toggleAudio('left'));
+        rightBtn.addEventListener('click', () => toggleAudio('right'));
+
+    </script>
+</body>
+</html>
